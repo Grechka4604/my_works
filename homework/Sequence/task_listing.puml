@@ -1,0 +1,64 @@
+@startuml
+title GET /tasks — получение списка задач (Worker / Lead / Admin)
+
+actor User as U
+participant "Backend API" as API
+participant "Auth Module" as AUTH
+database "PostgreSQL" as DB
+
+U -> API: HTTP GET /tasks\nAuthorization: Bearer <token>
+activate API
+
+API -> AUTH: Проверка JWT токена
+activate AUTH
+AUTH --> API: user_id, role
+deactivate AUTH
+
+alt Токен недействителен
+    API --> U: HTTP 401 Unauthorized
+    deactivate API
+else Авторизация успешна
+    API -> DB: Проверка пользователя
+    activate DB
+    DB --> API: OK
+    deactivate DB
+
+    alt role = Worker
+        API -> DB: SELECT * FROM tasks\nWHERE assignee_id = :userId\nAND is_active = TRUE;
+        activate DB
+        DB --> API: Список задач пользователя
+        deactivate DB
+
+        alt Задачи найдены
+            API --> U: HTTP 200 OK\nJSON: tasks[]
+            deactivate API
+        else Задач нет
+            API --> U: HTTP 200 OK\nJSON: "tasks": []
+            deactivate API
+        end
+
+    else role ∈ {Lead, Admin}
+        API -> DB: SELECT * FROM tasks\nWHERE is_active = TRUE\n[+ фильтры + сортировка]
+        activate DB
+        DB --> API: Список всех активных задач
+        deactivate DB
+
+        alt Задачи найдены
+            API --> U: HTTP 200 OK\nJSON: tasks[]
+            deactivate API
+        else Задач нет
+            API --> U: HTTP 200 OK\nJSON: "tasks": []
+            deactivate API
+        end
+
+    else Неизвестная роль
+        API --> U: HTTP 403 Forbidden
+        deactivate API
+    end
+end
+
+== Ошибка сервера ==
+API --> U: HTTP 500 Internal Server Error
+deactivate API
+
+@enduml

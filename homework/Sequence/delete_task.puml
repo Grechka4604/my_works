@@ -1,0 +1,55 @@
+@startuml
+title DELETE /tasks/{id} — удаление задачи (Lead / Admin)
+
+actor User as U
+participant "Backend API" as API
+participant "Auth Module" as AUTH
+database "PostgreSQL" as DB
+
+U -> API: HTTP DELETE /tasks/{id}\nAuthorization: Bearer <token>
+activate API
+
+API -> AUTH: Проверка JWT токена
+activate AUTH
+AUTH --> API: user_id, role
+deactivate AUTH
+
+alt Токен недействителен
+    API --> U: HTTP 401 Unauthorized
+else Авторизация успешна
+    API -> API: Проверка роли ∈ {Lead, Admin}
+    alt role = Worker
+        API --> U: HTTP 403 Forbidden
+    else Разрешено
+        API -> API: Проверка корректности id
+        alt Некорректный id
+            API --> U: HTTP 400 Bad Request
+        else Корректный id
+            API -> DB: SELECT id, is_active FROM tasks WHERE id = :task_id
+            activate DB
+            DB --> API: Результат (id, is_active) / пусто
+            deactivate DB
+
+            alt Задача не найдена
+                API --> U: HTTP 404 Not Found
+            else is_active = FALSE
+                API --> U: HTTP 409 Conflict
+            else Задача активна
+                API -> DB: UPDATE tasks\nSET is_active = FALSE,\n updated_at = NOW()\nWHERE id = :task_id
+                activate DB
+                DB --> API: OK
+                deactivate DB
+
+                API -> API: Формирование JSON-ответа
+                API --> U: HTTP 200 OK\n{"message": "Task deleted successfully", "taskId": <id>, "isActive": false}
+            end
+        end
+    end
+end
+
+deactivate API
+
+== Ошибка SQL или соединения ==
+API --> U: HTTP 500 Internal Server Error
+
+@enduml

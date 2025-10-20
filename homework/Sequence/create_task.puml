@@ -1,0 +1,48 @@
+@startuml
+title POST /tasks — создание новой задачи (Lead / Admin)
+
+actor User as U
+participant "Backend API" as API
+participant "Auth Module" as AUTH
+database "PostgreSQL" as DB
+
+U -> API: HTTP POST /tasks\nAuthorization: Bearer <token>\nBody: {title, description, assigneeId, typeId, dueDate}
+activate API
+
+API -> AUTH: Проверка JWT токена
+activate AUTH
+AUTH --> API: user_id, role
+deactivate AUTH
+
+alt Токен недействителен
+    API --> U: HTTP 401 Unauthorized
+else Авторизация успешна
+    API -> API: Проверка роли ∈ {Lead, Admin}
+    alt role = Worker
+        API --> U: HTTP 403 Forbidden
+    else Разрешено
+        API -> API: Валидация тела запроса (title, typeId, assigneeId, dueDate)
+        alt Ошибка валидации
+            API --> U: HTTP 400 Bad Request
+        else Валидное тело
+            API -> DB: INSERT INTO tasks (...) RETURNING id
+            activate DB
+            DB --> API: id новой задачи / ошибка вставки
+            deactivate DB
+
+            alt Ошибка вставки (FK, нарушение целостности)
+                API --> U: HTTP 500 Internal Server Error
+            else Успешная вставка
+                API -> API: Формирование JSON-ответа
+                API --> U: HTTP 201 Created\nJSON: {id, title, ...}
+            end
+        end
+    end
+end
+
+deactivate API
+
+== Ошибка сериализации ==
+API --> U: HTTP 500 Internal Server Error
+
+@enduml

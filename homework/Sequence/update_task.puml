@@ -1,0 +1,83 @@
+@startuml
+title PATCH /tasks/{id} — изменение задачи (Worker / Lead / Admin)
+
+actor User as U
+participant "Backend API" as API
+participant "Auth Module" as AUTH
+database "PostgreSQL" as DB
+
+U -> API: HTTP PATCH /tasks/{id}\nAuthorization: Bearer <token>\nBody: { ... }
+activate API
+
+API -> AUTH: Проверка JWT токена
+activate AUTH
+AUTH --> API: user_id, role
+deactivate AUTH
+
+alt Токен недействителен
+    API --> U: HTTP 401 Unauthorized
+else Авторизация успешна
+    API -> API: Проверка корректности параметра id
+    alt Некорректный id
+        API --> U: HTTP 400 Bad Request
+    else Корректный id
+        API -> DB: SELECT * FROM tasks\nWHERE id = :task_id AND is_active = TRUE
+        activate DB
+        DB --> API: Данные задачи / Пусто
+        deactivate DB
+
+        alt Задача не найдена
+            API --> U: HTTP 404 Not Found
+        else Задача найдена
+            API -> API: Проверка прав пользователя
+            alt role = Worker
+                API -> DB: Проверить принадлежность задачи пользователю\nSELECT assignee_id FROM tasks WHERE id = :task_id
+                activate DB
+                DB --> API: assignee_id
+                deactivate DB
+
+                alt Не принадлежит пользователю
+                    API --> U: HTTP 403 Forbidden
+                else Принадлежит пользователю
+                    API -> DB: UPDATE tasks\nSET status_id = :statusId,\nupdated_at = NOW()\nWHERE id = :task_id
+                    activate DB
+                    DB --> API: OK
+                    deactivate DB
+                    API --> U: HTTP 200 OK\nJSON: { task }
+                end
+
+            else role = Lead
+                API -> DB: UPDATE tasks\nSET title = COALESCE(:title, title),\n description = COALESCE(:description, description),\n assignee_id = COALESCE(:assignee_id, assignee_id),\n type_id = COALESCE(:type_id, type_id),\n status_id = COALESCE(:status_id, status_id),\n due_date = COALESCE(:due_date, due_date),\n updated_at = NOW()\nWHERE id = :task_id
+                activate DB
+                DB --> API: OK
+                deactivate DB
+                API --> U: HTTP 200 OK\nJSON: { task }
+
+            else role = Admin
+                API -> DB: Проверить тип задачи\nSELECT type_id FROM tasks WHERE id = :task_id
+                activate DB
+                DB --> API: type_id
+                deactivate DB
+
+                alt type_id ∉ {3,4}
+                    API --> U: HTTP 403 Forbidden
+                else Разрешено
+                    API -> DB: UPDATE tasks SET ... updated_at = NOW() WHERE id = :task_id
+                    activate DB
+                    DB --> API: OK
+                    deactivate DB
+                    API --> U: HTTP 200 OK\nJSON: { task }
+                end
+            else Неизвестная роль
+                API --> U: HTTP 403 Forbidden
+            end
+        end
+    end
+end
+
+deactivate API
+
+== Ошибка SQL или сервера ==
+API --> U: HTTP 500 Internal Server Error
+
+@enduml

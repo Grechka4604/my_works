@@ -1,0 +1,64 @@
+@startuml
+title GET /tasks/{id} — получение информации по конкретной задаче
+
+actor User as U
+participant "Backend API" as API
+participant "Auth Module" as AUTH
+database "PostgreSQL" as DB
+
+U -> API: HTTP GET /tasks/{id}\nAuthorization: Bearer <token>
+activate API
+
+API -> AUTH: Проверка JWT токена
+activate AUTH
+AUTH --> API: user_id, role
+deactivate AUTH
+
+alt Токен недействителен
+    API --> U: HTTP 401 Unauthorized
+    deactivate API
+
+else Авторизация успешна
+    API -> API: Проверка корректности параметра id
+    alt Некорректный id (не число)
+        API --> U: HTTP 400 Bad Request
+        deactivate API
+    else Корректный id
+        API -> DB: SELECT * FROM tasks\nWHERE id = :task_id AND is_active = TRUE
+        activate DB
+        DB --> API: Данные задачи / Пустой результат
+        deactivate DB
+
+        alt Задача не найдена
+            API --> U: HTTP 404 Not Found
+            deactivate API
+        else Задача найдена
+            alt role = Worker
+                API -> DB: Проверка прав доступа\nSELECT * FROM tasks WHERE id = :task_id AND assignee_id = :user_id
+                activate DB
+                DB --> API: OK / Нет доступа
+                deactivate DB
+
+                alt Пользователь не исполнитель
+                    API --> U: HTTP 403 Forbidden
+                    deactivate API
+                else Доступ разрешён
+                    API -> API: Формирование JSON-объекта ответа
+                    API --> U: HTTP 200 OK\nJSON: { task }
+                    deactivate API
+                end
+
+            else role ∈ {Lead, Admin}
+                API -> API: Формирование JSON-объекта ответа
+                API --> U: HTTP 200 OK\nJSON: { task }
+                deactivate API
+            end
+        end
+    end
+end
+
+== Ошибка БД или сервера ==
+API --> U: HTTP 500 Internal Server Error
+deactivate API
+
+@enduml

@@ -1,0 +1,23 @@
+Table clients {
+  id serial [pk]
+  first_name varchar(64) [not null]
+  last_name varchar(64) [not null]
+  age int [note: "1-100"]
+  gender char(1) [note: "м или ж"]
+}
+
+Table accounts {
+  id serial [pk]
+  client_id int [not null, ref: > clients.id]
+  account_name varchar(128) [not null]
+  balance numeric(12,2) [not null, note: ">= 0"]
+}
+
+Table operations {
+  id serial [pk]
+  from_account_id int [not null, ref: > accounts.id]
+  to_account_id int [not null, ref: > accounts.id]
+  amount numeric(12,2) [not null, note: "> 0"]
+  operation_datetime timestamp [not null, default: `now()`]
+  comment text
+}
